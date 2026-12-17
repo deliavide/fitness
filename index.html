@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0e0c" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="练迹" />
+    <meta
+      name="description"
+      content="练迹：在 iPhone 上离线记录每天的训练。自定义目标肌群，逐组记录重量、次数与组间休息，自动对比上一次同肌群训练。"
+    />
+    <title>练迹 · 训练记录</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="timer-dock"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>
+      <div class="noscript">练迹需要启用 JavaScript 才能记录训练。</div>
+    </noscript>
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
