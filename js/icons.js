@@ -32,6 +32,10 @@ export const icons = {
   x: svg('<path d="m6 6 12 12M18 6 6 18"/>'),
   chevronLeft: svg('<path d="m14.5 6-6 6 6 6"/>'),
   chevronRight: svg('<path d="m9.5 6 6 6-6 6"/>'),
+  chevronDown: svg('<path d="m6 9.5 6 6 6-6"/>'),
+  bookmark: svg(
+    '<path d="M6 4.5h12a1 1 0 0 1 1 1V20l-7-4-7 4V5.5a1 1 0 0 1 1-1Z"/>'
+  ),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7"/>'),
   history: svg(
     '<path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7M12 8v4.5l3 1.8"/>'

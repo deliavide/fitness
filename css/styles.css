@@ -211,6 +211,7 @@ select {
 }
 
 .page.muscles-page,
+.page.presets-page,
 .page.settings-page {
   max-width: 680px;
 }
@@ -790,10 +791,32 @@ select {
 
 .exercise-sub {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin: 2px 0 10px;
+}
+
+.exercise-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.collapse-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.exercise-card.is-collapsed {
+  padding-bottom: 12px;
+}
+
+.exercise-card.is-collapsed .exercise-sub {
+  margin-bottom: 0;
 }
 
 .mg-select-wrap {
@@ -827,6 +850,17 @@ select {
   font-weight: 600;
   -webkit-appearance: none;
   appearance: none;
+}
+
+.mg-select.side-select {
+  min-width: 58px;
+  max-width: none;
+}
+
+.mg-select.side-select.is-unilateral {
+  border-color: rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.07);
+  color: var(--accent);
 }
 
 .exercise-stats {
@@ -1392,6 +1426,38 @@ select {
   opacity: 0.7;
 }
 
+/* --------------------------------------------------------------- presets */
+
+.add-preset-card {
+  margin-bottom: 18px;
+}
+
+.form-note {
+  display: block;
+  margin-top: 12px;
+}
+
+.preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preset-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0;
+}
+
+.preset-actions .icon-btn {
+  width: 34px;
+}
+
+.presets-footnote {
+  margin-top: 16px;
+}
+
 /* -------------------------------------------------------------- settings */
 
 .setting-card {
@@ -1623,7 +1689,7 @@ select {
   left: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   max-width: 900px;
   margin: 0 auto;
   padding: 6px 10px calc(6px + var(--safe-bottom));
@@ -1972,6 +2038,17 @@ select {
   margin-bottom: 14px;
 }
 
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.field-row .field {
+  margin-bottom: 0;
+}
+
 .field label {
   display: block;
   margin-bottom: 6px;
@@ -2010,6 +2087,114 @@ select {
   font-size: 16px;
   -webkit-appearance: none;
   appearance: none;
+}
+
+.quick-section {
+  margin-top: 16px;
+}
+
+.quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.quick-head .eyebrow {
+  margin: 0;
+}
+
+.quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 50px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  text-align: left;
+}
+
+.quick-row:active {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.quick-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(var(--accent-rgb), 0.08);
+  color: var(--accent);
+}
+
+.quick-mark .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.quick-mark.is-history {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--muted);
+}
+
+.quick-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.quick-main strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-main small {
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.quick-plus {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--accent);
+}
+
+.quick-plus .ic {
+  width: 13px;
+  height: 13px;
+}
+
+.quick-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .recent-block {
@@ -2125,6 +2310,21 @@ select {
 .prev-exercise-head strong {
   font-size: 14px;
   font-weight: 650;
+}
+
+.type-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.06);
+  color: var(--accent);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 650;
+  vertical-align: middle;
 }
 
 .prev-exercise-head span {

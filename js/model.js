@@ -1,6 +1,6 @@
 import { isValidDateKey, weekDates } from './dates.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const STORAGE_KEY = 'lianji.state.v1';
 
 export const PERIODS = [
@@ -85,6 +85,7 @@ export function createDefaultState() {
       color: muscle.color,
       archived: false,
     })),
+    presets: [],
     workouts: {},
     timeGrid: {},
     settings: {
@@ -166,6 +167,9 @@ export function isMuscleUsed(state, id) {
       if ((slots[period] || []).includes(id)) return true;
     }
   }
+  if ((state.presets || []).some((preset) => preset.muscleGroupId === id)) {
+    return true;
+  }
   return false;
 }
 
@@ -205,6 +209,83 @@ export function muscleUsage(state, id) {
     }
   }
   return { sessions, lastDate };
+}
+
+/* ------------------------------------------------------------ exercise presets */
+
+export function getPreset(state, id) {
+  return (state.presets || []).find((preset) => preset.id === id) || null;
+}
+
+export function presetsForMuscle(state, muscleGroupId) {
+  return (state.presets || []).filter(
+    (preset) => preset.muscleGroupId === muscleGroupId
+  );
+}
+
+export function addPreset(state, { name, muscleGroupId, unilateral = false }) {
+  const cleanedName = normalizeName(name);
+  if (!cleanedName) fail('请输入预设的动作名称');
+  if (cleanedName.length > 40) fail('动作名称最多 40 个字');
+  const muscle = getMuscle(state, muscleGroupId);
+  if (!muscle) fail('请选择肌群');
+  if (muscle.archived) fail('该肌群已停用，请先恢复肌群');
+  if (!Array.isArray(state.presets)) state.presets = [];
+  const duplicate = state.presets.some(
+    (preset) =>
+      preset.muscleGroupId === muscleGroupId &&
+      normalizedKey(preset.name) === cleanedName.toLowerCase()
+  );
+  if (duplicate) fail('这个肌群已经有同名预设了');
+  const preset = {
+    id: makeId('preset'),
+    name: cleanedName,
+    muscleGroupId,
+    unilateral: Boolean(unilateral),
+  };
+  state.presets.push(preset);
+  return preset;
+}
+
+export function updatePreset(state, id, patch = {}) {
+  const preset = getPreset(state, id);
+  if (!preset) fail('预设不存在');
+  if (patch.name !== undefined) {
+    const cleanedName = normalizeName(patch.name);
+    if (!cleanedName) fail('预设名称不能为空');
+    if (cleanedName.length > 40) fail('动作名称最多 40 个字');
+    const duplicate = (state.presets || []).some(
+      (other) =>
+        other.id !== id &&
+        other.muscleGroupId === preset.muscleGroupId &&
+        normalizedKey(other.name) === cleanedName.toLowerCase()
+    );
+    if (duplicate) fail('这个肌群已经有同名预设了');
+    preset.name = cleanedName;
+  }
+  if (patch.muscleGroupId !== undefined && patch.muscleGroupId !== preset.muscleGroupId) {
+    const muscle = getMuscle(state, patch.muscleGroupId);
+    if (!muscle) fail('肌群不存在');
+    if (muscle.archived) fail('该肌群已停用，请先恢复肌群');
+    const duplicate = (state.presets || []).some(
+      (other) =>
+        other.id !== id &&
+        other.muscleGroupId === patch.muscleGroupId &&
+        normalizedKey(other.name) === normalizedKey(preset.name)
+    );
+    if (duplicate) fail('这个肌群已经有同名预设了');
+    preset.muscleGroupId = patch.muscleGroupId;
+  }
+  if (patch.unilateral !== undefined) {
+    preset.unilateral = Boolean(patch.unilateral);
+  }
+  return preset;
+}
+
+export function removePreset(state, id) {
+  const before = (state.presets || []).length;
+  state.presets = (state.presets || []).filter((preset) => preset.id !== id);
+  return state.presets.length !== before;
 }
 
 /* --------------------------------------------------------------- workouts */
@@ -284,7 +365,11 @@ export function removeTarget(state, dateKey, muscleId) {
   pruneWorkout(state, dateKey);
 }
 
-export function addExercise(state, dateKey, { name, muscleGroupId }) {
+export function addExercise(
+  state,
+  dateKey,
+  { name, muscleGroupId, unilateral = false }
+) {
   const cleanedName = normalizeName(name);
   if (!cleanedName) fail('请输入动作名称');
   if (cleanedName.length > 40) fail('动作名称最多 40 个字');
@@ -304,6 +389,8 @@ export function addExercise(state, dateKey, { name, muscleGroupId }) {
     id: makeId('ex'),
     name: cleanedName,
     muscleGroupId,
+    unilateral: Boolean(unilateral),
+    collapsed: false,
     sets: [createSet(state)],
   };
   workout.exercises.push(exercise);
@@ -344,6 +431,12 @@ export function updateExercise(state, dateKey, exerciseId, patch = {}) {
     );
     if (duplicate) fail('今天这个肌群已经有同名动作了');
     exercise.muscleGroupId = patch.muscleGroupId;
+  }
+  if (patch.unilateral !== undefined) {
+    exercise.unilateral = Boolean(patch.unilateral);
+  }
+  if (patch.collapsed !== undefined) {
+    exercise.collapsed = Boolean(patch.collapsed);
   }
   return exercise;
 }
@@ -395,7 +488,19 @@ export function removeSet(state, dateKey, exerciseId, setId) {
   exercise.sets = exercise.sets.filter((set) => set.id !== setId);
 }
 
-export function recentExercises(state, muscleGroupId, { beforeDateKey = null, limit = 8 } = {}) {
+export function exerciseNameKey(name) {
+  return normalizedKey(name);
+}
+
+/**
+ * Unique exercises from earlier sessions for one muscle group. Each entry keeps
+ * the most recent date / side setting and the number of sessions it appeared in.
+ */
+export function recentExercises(
+  state,
+  muscleGroupId,
+  { beforeDateKey = null, limit = 30 } = {}
+) {
   const dates = Object.keys(state.workouts)
     .filter(
       (dateKey) =>
@@ -403,19 +508,32 @@ export function recentExercises(state, muscleGroupId, { beforeDateKey = null, li
     )
     .sort()
     .reverse();
-  const seen = new Set();
-  const result = [];
+  const seen = new Map();
   for (const dateKey of dates) {
     for (const exercise of state.workouts[dateKey].exercises || []) {
       if (exercise.muscleGroupId !== muscleGroupId) continue;
       const key = normalizedKey(exercise.name);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      result.push({ name: normalizeName(exercise.name), dateKey });
-      if (result.length >= limit) return result;
+      if (!key) continue;
+      const existing = seen.get(key);
+      if (existing) {
+        if (existing.lastSeenDate !== dateKey) {
+          existing.sessions += 1;
+          existing.lastSeenDate = dateKey;
+        }
+        continue;
+      }
+      seen.set(key, {
+        name: normalizeName(exercise.name),
+        dateKey,
+        unilateral: Boolean(exercise.unilateral),
+        sessions: 1,
+        lastSeenDate: dateKey,
+      });
     }
   }
-  return result;
+  return [...seen.values()]
+    .map(({ lastSeenDate, ...item }) => item)
+    .slice(0, limit);
 }
 
 /* ---------------------------------------------------------------- analysis */
@@ -641,6 +759,33 @@ export function normalizeState(input) {
     };
   });
 
+  const presets = [];
+  if (source.presets !== undefined && !Array.isArray(source.presets)) {
+    fail('备份中的动作预设格式不正确');
+  }
+  for (const rawPreset of source.presets || []) {
+    if (!rawPreset || typeof rawPreset !== 'object') {
+      fail('备份中的动作预设格式不正确');
+    }
+    if (
+      typeof rawPreset.id !== 'string' ||
+      !rawPreset.id ||
+      typeof rawPreset.name !== 'string' ||
+      !normalizeName(rawPreset.name)
+    ) {
+      fail('备份中的动作预设数据不完整');
+    }
+    if (!muscleIds.has(rawPreset.muscleGroupId)) {
+      fail('动作预设关联了不存在的肌群');
+    }
+    presets.push({
+      id: rawPreset.id,
+      name: normalizeName(rawPreset.name),
+      muscleGroupId: rawPreset.muscleGroupId,
+      unilateral: Boolean(rawPreset.unilateral),
+    });
+  }
+
   const workouts = {};
   for (const [dateKey, rawWorkout] of Object.entries(source.workouts || {})) {
     if (!isValidDateKey(dateKey)) fail(`备份中包含无效日期：${dateKey}`);
@@ -689,6 +834,8 @@ export function normalizeState(input) {
             : makeId('ex'),
         name,
         muscleGroupId: rawExercise.muscleGroupId,
+        unilateral: Boolean(rawExercise.unilateral),
+        collapsed: Boolean(rawExercise.collapsed),
         sets,
       });
       if (!targetMuscleIds.includes(rawExercise.muscleGroupId)) {
@@ -730,6 +877,7 @@ export function normalizeState(input) {
   return {
     version: SCHEMA_VERSION,
     muscleGroups,
+    presets,
     workouts,
     timeGrid,
     settings: {

@@ -14,17 +14,21 @@ import {
 import {
   MUSCLE_COLORS,
   PERIODS,
+  activeMuscles,
   addExercise,
   addMuscle,
+  addPreset,
   addSet,
   addSlotMuscles,
   addTarget,
   createDefaultState,
   dayComparisons,
   deleteMuscle,
+  exerciseNameKey,
   exerciseStats,
   findPreviousSession,
   getMuscle,
+  getPreset,
   getSlot,
   getWorkout,
   hasWorkoutRecord,
@@ -34,8 +38,10 @@ import {
   muscleUsage,
   nextMuscleColor,
   parseBackup,
+  presetsForMuscle,
   recentExercises,
   removeExercise,
+  removePreset,
   removeSet,
   removeTarget,
   restoreMuscle,
@@ -45,13 +51,14 @@ import {
   toggleSlot,
   updateExercise,
   updateMuscle,
+  updatePreset,
   updateSet,
   weekMuscleCounts,
 } from './model.js';
 import { loadState, saveState } from './store.js';
 import { icons } from './icons.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const todayKey = () => toDateKey(new Date());
 const numberFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 const volumeFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -67,10 +74,14 @@ const ui = {
   weekStart: startOfWeek(initialToday),
   sheet: null,
   sheetFresh: false,
-  addDraft: { muscleGroupId: '', name: '' },
+  addDraft: { muscleGroupId: '', name: '', unilateral: false },
   muscleDraft: { id: null, name: '', color: MUSCLE_COLORS[0] },
+  presetDraft: { id: null, name: '', muscleGroupId: '', unilateral: false },
   newMuscleName: '',
   newMuscleColor: nextMuscleColor(state),
+  newPresetName: '',
+  newPresetMuscleId: '',
+  newPresetUnilateral: false,
   timer: null,
 };
 
@@ -395,7 +406,7 @@ function closeSheet() {
 }
 
 function switchTab(tab) {
-  if (!['log', 'week', 'muscles', 'settings'].includes(tab) || tab === ui.tab) return;
+  if (!['log', 'week', 'muscles', 'presets', 'settings'].includes(tab) || tab === ui.tab) return;
   ui.tab = tab;
   if (tab === 'week') ui.weekStart = startOfWeek(ui.dateKey);
   renderApp({ scrollTop: true });
@@ -434,6 +445,7 @@ function renderBottomNav() {
     { id: 'log', label: '记录', icon: 'dumbbell' },
     { id: 'week', label: '周表', icon: 'week' },
     { id: 'muscles', label: '肌群', icon: 'layers' },
+    { id: 'presets', label: '预设', icon: 'bookmark' },
     { id: 'settings', label: '设置', icon: 'settings' },
   ];
   return `<nav class="bottom-nav" aria-label="主导航">
@@ -471,6 +483,7 @@ function renderApp({ scrollTop = false } = {}) {
 function renderTab() {
   if (ui.tab === 'week') return renderWeek();
   if (ui.tab === 'muscles') return renderMuscles();
+  if (ui.tab === 'presets') return renderPresets();
   if (ui.tab === 'settings') return renderSettings();
   return renderLog();
 }
@@ -635,42 +648,58 @@ function renderExerciseCard(dateKey, exercise) {
   const matched = previous ? matchingPreviousSets(previous, exercise.name) : null;
   const stats = exerciseStats(exercise);
   const sets = exercise.sets || [];
-  return `<article class="card exercise-card" data-exercise-id="${esc(exercise.id)}">
+  const unilateral = Boolean(exercise.unilateral);
+  const collapsed = Boolean(exercise.collapsed);
+  return `<article class="card exercise-card ${collapsed ? 'is-collapsed' : ''}" data-exercise-id="${esc(exercise.id)}">
     <div class="exercise-head">
       <input class="exercise-name" data-field="exercise-name" value="${esc(exercise.name)}" placeholder="动作名称" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="动作名称">
+      <button type="button" class="icon-btn ghost collapse-btn" data-action="toggle-collapsed" data-exercise-id="${esc(exercise.id)}" aria-label="${collapsed ? '展开这个动作' : '折叠这个动作'}" aria-expanded="${!collapsed}">${collapsed ? icons.chevronRight : icons.chevronDown}</button>
       <button type="button" class="icon-btn ghost danger-hover" data-action="remove-exercise" data-exercise-id="${esc(exercise.id)}" aria-label="删除这个动作">${icons.trash}</button>
     </div>
     <div class="exercise-sub">
-      <label class="mg-select-wrap">
-        <span class="sr-only">所属肌群</span>
-        <select class="mg-select" data-field="exercise-muscle" data-exercise-id="${esc(exercise.id)}">${options}</select>
-      </label>
+      <div class="exercise-tags">
+        <label class="mg-select-wrap">
+          <span class="sr-only">所属肌群</span>
+          <select class="mg-select" data-field="exercise-muscle" data-exercise-id="${esc(exercise.id)}">${options}</select>
+        </label>
+        <label class="mg-select-wrap">
+          <span class="sr-only">动作类型</span>
+          <select class="mg-select side-select ${unilateral ? 'is-unilateral' : ''}" data-field="exercise-side" data-exercise-id="${esc(exercise.id)}" aria-label="动作类型">
+            <option value="0" ${unilateral ? '' : 'selected'}>双侧</option>
+            <option value="1" ${unilateral ? 'selected' : ''}>单侧</option>
+          </select>
+        </label>
+      </div>
       <span class="exercise-stats" data-role="exercise-stats">${formatExerciseStats(stats)}</span>
     </div>
-    <button type="button" class="prev-inline" data-action="${previous ? 'open-prev' : 'noop'}" data-muscle="${esc(exercise.muscleGroupId)}" data-role="prev-inline" ${previous ? '' : 'disabled'}>
-      ${icons.history}
-      <span class="prev-inline-label">${previous ? `上次 ${esc(formatMonthDay(previous.dateKey))}` : '暂无上次记录'}</span>
-      <span class="prev-inline-text">${
-        previous
-          ? matched
-            ? esc(formatSetsCompact(matched))
-            : '上次没练这个动作'
-          : '同肌群训练会自动对比'
-      }</span>
-    </button>
-    <div class="sets">
-      <div class="set-row set-head">
-        <span>组</span>
-        <span>重量 <i>${state.settings.unit}</i></span>
-        <span>次数</span>
-        <span>组间休息 <i>秒</i></span>
-        <span></span>
-      </div>
-      ${sets.map((set, index) => renderSetRow(exercise, set, index, sets.length)).join('')}
-    </div>
-    <button type="button" class="add-set-btn" data-action="add-set" data-exercise-id="${esc(exercise.id)}">
-      ${icons.plus}<span>添加一组</span>
-    </button>
+    ${
+      collapsed
+        ? ''
+        : `<button type="button" class="prev-inline" data-action="${previous ? 'open-prev' : 'noop'}" data-muscle="${esc(exercise.muscleGroupId)}" data-role="prev-inline" ${previous ? '' : 'disabled'}>
+            ${icons.history}
+            <span class="prev-inline-label">${previous ? `上次 ${esc(formatMonthDay(previous.dateKey))}` : '暂无上次记录'}</span>
+            <span class="prev-inline-text">${
+              previous
+                ? matched
+                  ? esc(formatSetsCompact(matched))
+                  : '上次没练这个动作'
+                : '同肌群训练会自动对比'
+            }</span>
+          </button>
+          <div class="sets">
+            <div class="set-row set-head">
+              <span>组</span>
+              <span>重量 <i>${state.settings.unit}</i></span>
+              <span>次数</span>
+              <span>组间休息 <i>秒</i></span>
+              <span></span>
+            </div>
+            ${sets.map((set, index) => renderSetRow(exercise, set, index, sets.length)).join('')}
+          </div>
+          <button type="button" class="add-set-btn" data-action="add-set" data-exercise-id="${esc(exercise.id)}">
+            ${icons.plus}<span>添加一组</span>
+          </button>`
+    }
   </article>`;
 }
 
@@ -815,11 +844,14 @@ function renderMuscles() {
           ? active
               .map((muscle) => {
                 const usage = muscleUsage(state, muscle.id);
+                const presetCount = (state.presets || []).filter(
+                  (preset) => preset.muscleGroupId === muscle.id
+                ).length;
                 return `<div class="card muscle-row">
                   <span class="mg-avatar" style="background:${hexToRgba(muscle.color, 0.15)}; color:${muscle.color}">${esc(muscle.name.slice(0, 1))}</span>
                   <div class="muscle-info">
                     <strong>${esc(muscle.name)}</strong>
-                    <span>${usage.sessions} 次训练${usage.lastDate ? ` · 最近 ${esc(formatMonthDay(usage.lastDate))}` : ''}</span>
+                    <span>${usage.sessions} 次训练${usage.lastDate ? ` · 最近 ${esc(formatMonthDay(usage.lastDate))}` : ''}${presetCount > 0 ? ` · ${presetCount} 个预设` : ''}</span>
                   </div>
                   <button type="button" class="icon-btn" data-action="edit-muscle" data-muscle="${esc(muscle.id)}" aria-label="编辑 ${esc(muscle.name)}">${icons.edit}</button>
                 </div>`;
@@ -857,6 +889,88 @@ function renderSwatches(selectedColor, context) {
       return `<button type="button" class="swatch ${selected ? 'selected' : ''}" style="--swatch:${color}" data-action="${action}" data-color="${color}" aria-label="选择颜色 ${color}" aria-pressed="${selected}"></button>`;
     }).join('')}
   </div>`;
+}
+
+function renderMuscleOptions(groups, selectedId) {
+  return groups
+    .map(
+      (muscle) => `<option value="${esc(muscle.id)}" ${muscle.id === selectedId ? 'selected' : ''}>${esc(muscle.name)}${muscle.archived ? '（停用）' : ''}</option>`
+    )
+    .join('');
+}
+
+function renderSideOptions(unilateral) {
+  return `<option value="0" ${unilateral ? '' : 'selected'}>双侧</option>
+    <option value="1" ${unilateral ? 'selected' : ''}>单侧</option>`;
+}
+
+function renderPresets() {
+  const active = activeMuscles(state);
+  if (!ui.newPresetMuscleId || !active.some((muscle) => muscle.id === ui.newPresetMuscleId)) {
+    ui.newPresetMuscleId = active[0]?.id || '';
+  }
+  const presets = state.presets || [];
+  const addForm =
+    active.length > 0
+      ? `<section class="card add-preset-card">
+          <form data-form="add-preset" autocomplete="off">
+            <div class="section-head compact"><h2>新建预设</h2></div>
+            <div class="field-row">
+              <div class="field">
+                <label for="new-preset-muscle">肌群</label>
+                <div class="select-wrap"><select id="new-preset-muscle" data-field="new-preset-muscle">${renderMuscleOptions(active, ui.newPresetMuscleId)}</select></div>
+              </div>
+              <div class="field">
+                <label for="new-preset-side">类型</label>
+                <div class="select-wrap"><select id="new-preset-side" data-field="new-preset-side">${renderSideOptions(ui.newPresetUnilateral)}</select></div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="new-preset-name">动作名称</label>
+              <input id="new-preset-name" class="text-input" type="text" data-field="new-preset-name" value="${esc(ui.newPresetName)}" placeholder="例如：杠铃卧推" maxlength="40" autocomplete="off" enterkeyhint="done">
+            </div>
+            <button type="submit" class="btn btn-block">${icons.plus}<span>添加预设</span></button>
+            <p class="small-note form-note">预设会保存所属肌群和单侧 / 双侧设置，添加动作时一键带入。</p>
+          </form>
+        </section>`
+      : `<section class="card empty-note">还没有可用的肌群，先到「肌群」页新建或恢复一个。</section>`;
+  const rows = presets.length
+    ? `<div class="preset-list">
+        ${presets
+          .map((preset) => {
+            const muscle = getMuscle(state, preset.muscleGroupId);
+            const color = muscle?.color || '#A8B3A6';
+            const muscleLabel = `${muscle?.name || '未知肌群'}${muscle?.archived ? '（停用）' : ''}`;
+            return `<div class="card muscle-row preset-row">
+              <span class="mg-avatar" style="background:${hexToRgba(color, 0.15)}; color:${color}">${esc((muscle?.name || '?').slice(0, 1))}</span>
+              <div class="muscle-info">
+                <strong>${esc(preset.name)}</strong>
+                <span>${esc(muscleLabel)} · ${preset.unilateral ? '单侧' : '双侧'}</span>
+              </div>
+              <div class="preset-actions">
+                <button type="button" class="icon-btn" data-action="edit-preset" data-preset="${esc(preset.id)}" aria-label="编辑预设 ${esc(preset.name)}">${icons.edit}</button>
+                <button type="button" class="icon-btn danger-hover" data-action="delete-preset" data-preset="${esc(preset.id)}" aria-label="删除预设 ${esc(preset.name)}">${icons.trash}</button>
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>`
+    : `<div class="card empty-note">还没有动作预设。在上面填一个常用动作，之后添加动作时可以直接点选。</div>`;
+  return `<section class="page presets-page">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">EXERCISE PRESETS</p>
+        <h1>动作预设</h1>
+        <p class="page-sub">把常练的动作存成预设，添加动作时按肌群一键带入。</p>
+      </div>
+    </div>
+    ${addForm}
+    <div class="section-head list-head">
+      <h2>我的预设</h2><span class="hint">${presets.length} 个</span>
+    </div>
+    ${rows}
+    <p class="small-note presets-footnote">添加动作时，会按当前选中的肌群展示「我的预设」和「练过的动作」；点击其中一项就能直接加入当天。</p>
+  </section>`;
 }
 
 function renderSettings() {
@@ -943,6 +1057,7 @@ function renderSheet() {
   if (ui.sheet.type === 'prev') return renderPrevSheet();
   if (ui.sheet.type === 'slot') return renderSlotSheet();
   if (ui.sheet.type === 'muscle') return renderMuscleSheet();
+  if (ui.sheet.type === 'preset') return renderPresetSheet();
   return '';
 }
 
@@ -986,36 +1101,74 @@ function renderAddExerciseSheet() {
   if (!targets.includes(ui.addDraft.muscleGroupId)) {
     ui.addDraft.muscleGroupId = targets[0];
   }
-  const groupOptions = targets
-    .map((id) => {
-      const muscle = getMuscle(state, id);
-      return `<option value="${esc(id)}" ${id === ui.addDraft.muscleGroupId ? 'selected' : ''}>${esc(muscle?.name || '未知肌群')}${muscle?.archived ? '（停用）' : ''}</option>`;
-    })
-    .join('');
-  const recents = recentExercises(state, ui.addDraft.muscleGroupId, {
+  const groupId = ui.addDraft.muscleGroupId;
+  const targetGroups = targets.map((id) => getMuscle(state, id)).filter(Boolean);
+  const currentNameKeys = new Set(
+    (workout.exercises || [])
+      .filter((exercise) => exercise.muscleGroupId === groupId)
+      .map((exercise) => exerciseNameKey(exercise.name))
+  );
+  const allPresets = presetsForMuscle(state, groupId);
+  const presetKeys = new Set(allPresets.map((preset) => exerciseNameKey(preset.name)));
+  const presets = allPresets.filter(
+    (preset) => !currentNameKeys.has(exerciseNameKey(preset.name))
+  );
+  const allHistory = recentExercises(state, groupId, {
     beforeDateKey: ui.dateKey,
-    limit: 8,
+    limit: 50,
   });
-  const body = `<div class="field">
-      <label for="add-exercise-group">肌群</label>
-      <div class="select-wrap"><select id="add-exercise-group" data-field="add-group">${groupOptions}</select></div>
+  const history = allHistory.filter((item) => {
+    const key = exerciseNameKey(item.name);
+    return !currentNameKeys.has(key) && !presetKeys.has(key);
+  });
+  const presetRows = presets
+    .map(
+      (preset) => `<button type="button" class="quick-row" data-action="add-quick-exercise" data-name="${esc(preset.name)}" data-unilateral="${preset.unilateral ? '1' : '0'}">
+        <span class="quick-mark">${icons.bookmark}</span>
+        <span class="quick-main"><strong>${esc(preset.name)}</strong><small>${preset.unilateral ? '单侧' : '双侧'} · 预设</small></span>
+        <span class="quick-plus">${icons.plus}</span>
+      </button>`
+    )
+    .join('');
+  const historyRows = history
+    .map(
+      (item) => `<button type="button" class="quick-row" data-action="add-quick-exercise" data-name="${esc(item.name)}" data-unilateral="${item.unilateral ? '1' : '0'}">
+        <span class="quick-mark is-history">${icons.history}</span>
+        <span class="quick-main"><strong>${esc(item.name)}</strong><small>${item.unilateral ? '单侧' : '双侧'} · ${esc(formatMonthDay(item.dateKey))} · ${item.sessions} 次</small></span>
+        <span class="quick-plus">${icons.plus}</span>
+      </button>`
+    )
+    .join('');
+  const presetEmpty =
+    allPresets.length === 0
+      ? '这个肌群还没有预设，可以在「预设」页添加。'
+      : '预设里的动作都已经在今天的记录里了。';
+  const historyEmpty =
+    allHistory.length === 0
+      ? '这个肌群还没有练过的动作。'
+      : '练过的动作都已经在预设或今天的记录里了。';
+  const body = `<div class="field-row">
+      <div class="field">
+        <label for="add-exercise-group">肌群</label>
+        <div class="select-wrap"><select id="add-exercise-group" data-field="add-group">${renderMuscleOptions(targetGroups, groupId)}</select></div>
+      </div>
+      <div class="field">
+        <label for="add-exercise-side">类型</label>
+        <div class="select-wrap"><select id="add-exercise-side" data-field="add-side">${renderSideOptions(ui.addDraft.unilateral)}</select></div>
+      </div>
     </div>
     <div class="field">
       <label for="add-exercise-name">动作名称</label>
       <input id="add-exercise-name" class="text-input" type="text" data-field="add-name" value="${esc(ui.addDraft.name)}" placeholder="例如：杠铃卧推" maxlength="40" autocomplete="off" enterkeyhint="done">
     </div>
-    ${
-      recents.length > 0
-        ? `<div class="recent-block">
-            <p class="eyebrow">最近练过</p>
-            <div class="chip-wrap">${recents
-              .map(
-                (item) => `<button type="button" class="suggest-chip" data-action="fill-exercise-name" data-name="${esc(item.name)}">${esc(item.name)}</button>`
-              )
-              .join('')}</div>
-          </div>`
-        : ''
-    }`;
+    <div class="quick-section">
+      <div class="quick-head"><span class="eyebrow">MY PRESETS</span><span class="hint">点击直接添加</span></div>
+      ${presetRows ? `<div class="quick-list">${presetRows}</div>` : `<p class="quick-empty">${presetEmpty}</p>`}
+    </div>
+    <div class="quick-section">
+      <div class="quick-head"><span class="eyebrow">HISTORY</span><span class="hint">练过的动作</span></div>
+      ${historyRows ? `<div class="quick-list">${historyRows}</div>` : `<p class="quick-empty">${historyEmpty}</p>`}
+    </div>`;
   return sheetShell({
     eyebrow: 'EXERCISE',
     title: '添加训练动作',
@@ -1052,7 +1205,7 @@ function renderPrevSheet() {
         const exerciseStat = exerciseStats(exercise);
         return `<div class="prev-exercise">
           <div class="prev-exercise-head">
-            <strong>${esc(exercise.name || '未命名动作')}</strong>
+            <strong>${esc(exercise.name || '未命名动作')}${exercise.unilateral ? '<em class="type-badge">单侧</em>' : ''}</strong>
             <span>${formatExerciseStats(exerciseStat)}</span>
           </div>
           <div class="prev-sets">
@@ -1113,7 +1266,7 @@ function renderMuscleSheet() {
       <input id="edit-muscle-name" class="text-input" type="text" data-field="muscle-name" value="${esc(draft.name)}" maxlength="12" autocomplete="off" enterkeyhint="done">
     </div>
     ${renderSwatches(draft.color, 'edit')}
-    <p class="sheet-note">${used ? '这个肌群已有训练记录。删除时会改为停用，历史记录继续保留。' : '这个肌群还没有训练记录，可以放心删除。'}</p>`;
+    <p class="sheet-note">${used ? '这个肌群已有训练记录或预设。删除时会改为停用，历史记录继续保留。' : '这个肌群还没有训练记录，可以放心删除。'}</p>`;
   return sheetShell({
     eyebrow: 'MUSCLE',
     title: '编辑肌群',
@@ -1121,6 +1274,39 @@ function renderMuscleSheet() {
     footer: `<div class="sheet-actions-column">
       <button type="button" class="btn btn-block" data-action="save-muscle">保存</button>
       ${muscle ? `<button type="button" class="btn btn-block danger-ghost" data-action="delete-muscle">${used ? '停用并保留历史' : '删除肌群'}</button>` : ''}
+    </div>`,
+  });
+}
+
+function renderPresetSheet() {
+  const draft = ui.presetDraft;
+  const preset = draft.id ? getPreset(state, draft.id) : null;
+  if (!preset) return '';
+  const groups = state.muscleGroups.filter(
+    (muscle) => !muscle.archived || muscle.id === preset.muscleGroupId
+  );
+  const body = `<div class="field">
+      <label for="edit-preset-name">动作名称</label>
+      <input id="edit-preset-name" class="text-input" type="text" data-field="preset-draft-name" value="${esc(draft.name)}" maxlength="40" autocomplete="off" enterkeyhint="done">
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="edit-preset-muscle">肌群</label>
+        <div class="select-wrap"><select id="edit-preset-muscle" data-field="preset-draft-muscle">${renderMuscleOptions(groups, draft.muscleGroupId)}</select></div>
+      </div>
+      <div class="field">
+        <label for="edit-preset-side">类型</label>
+        <div class="select-wrap"><select id="edit-preset-side" data-field="preset-draft-side">${renderSideOptions(draft.unilateral)}</select></div>
+      </div>
+    </div>
+    <p class="sheet-note">修改只影响以后添加的动作，已经记录在当天的动作不会跟着改变。</p>`;
+  return sheetShell({
+    eyebrow: 'PRESET',
+    title: '编辑预设',
+    body,
+    footer: `<div class="sheet-actions-column">
+      <button type="button" class="btn btn-block" data-action="save-preset">保存</button>
+      <button type="button" class="btn btn-block danger-ghost" data-action="delete-preset" data-preset="${esc(preset.id)}">删除预设</button>
     </div>`,
   });
 }
@@ -1188,6 +1374,7 @@ function openAddExercise() {
     ui.addDraft.muscleGroupId = targets[0];
   }
   ui.addDraft.name = '';
+  ui.addDraft.unilateral = false;
   openSheet({ type: 'add-exercise' });
 }
 
@@ -1201,6 +1388,27 @@ function confirmAddExercise() {
     addExercise(state, ui.dateKey, {
       name,
       muscleGroupId: ui.addDraft.muscleGroupId,
+      unilateral: ui.addDraft.unilateral,
+    });
+  } catch (error) {
+    showToast(error?.message || '添加失败', 'error');
+    return;
+  }
+  persist();
+  ui.addDraft.name = '';
+  ui.addDraft.unilateral = false;
+  ui.sheet = null;
+  ui.sheetFresh = false;
+  renderApp();
+  showToast('已添加动作');
+}
+
+function addQuickExercise(name, unilateral) {
+  try {
+    addExercise(state, ui.dateKey, {
+      name,
+      muscleGroupId: ui.addDraft.muscleGroupId,
+      unilateral,
     });
   } catch (error) {
     showToast(error?.message || '添加失败', 'error');
@@ -1212,6 +1420,80 @@ function confirmAddExercise() {
   ui.sheetFresh = false;
   renderApp();
   showToast('已添加动作');
+}
+
+function toggleExerciseCollapsed(exerciseId) {
+  mutate(() => {
+    const workout = getWorkout(state, ui.dateKey);
+    const exercise = workout?.exercises?.find((item) => item.id === exerciseId);
+    if (!exercise) throw new Error('动作不存在');
+    updateExercise(state, ui.dateKey, exerciseId, {
+      collapsed: !exercise.collapsed,
+    });
+  });
+}
+
+function openPresetEditor(presetId) {
+  const preset = getPreset(state, presetId);
+  if (!preset) return;
+  ui.presetDraft = {
+    id: preset.id,
+    name: preset.name,
+    muscleGroupId: preset.muscleGroupId,
+    unilateral: Boolean(preset.unilateral),
+  };
+  openSheet({ type: 'preset' });
+}
+
+function savePresetDraft() {
+  const draft = ui.presetDraft;
+  if (!draft.id) return;
+  try {
+    updatePreset(state, draft.id, {
+      name: draft.name,
+      muscleGroupId: draft.muscleGroupId,
+      unilateral: draft.unilateral,
+    });
+  } catch (error) {
+    showToast(error?.message || '保存失败', 'error');
+    return;
+  }
+  persist();
+  ui.sheet = null;
+  ui.sheetFresh = false;
+  renderApp();
+  showToast('已保存预设');
+}
+
+function deletePresetAction(presetId) {
+  const id = presetId || ui.presetDraft.id;
+  if (!id) return;
+  const preset = getPreset(state, id);
+  if (!preset) return;
+  if (!window.confirm(`删除预设「${preset.name}」？`)) return;
+  removePreset(state, id);
+  persist();
+  ui.sheet = null;
+  ui.sheetFresh = false;
+  renderApp();
+  showToast('已删除预设');
+}
+
+function addPresetFromForm() {
+  try {
+    addPreset(state, {
+      name: ui.newPresetName,
+      muscleGroupId: ui.newPresetMuscleId,
+      unilateral: ui.newPresetUnilateral,
+    });
+  } catch (error) {
+    showToast(error?.message || '添加失败', 'error');
+    return;
+  }
+  persist();
+  ui.newPresetName = '';
+  renderApp();
+  showToast('已添加预设');
 }
 
 function removeExerciseAction(exerciseId) {
@@ -1308,7 +1590,7 @@ function deleteMuscleAction() {
   if (!muscle) return;
   const used = isMuscleUsed(state, muscle.id);
   const message = used
-    ? `「${muscle.name}」已有训练记录，将停用它并从选择列表中隐藏，历史记录会保留。继续吗？`
+    ? `「${muscle.name}」已有训练记录或预设，将停用它并从选择列表中隐藏，历史记录会保留。继续吗？`
     : `删除肌群「${muscle.name}」？`;
   if (!window.confirm(message)) return;
   try {
@@ -1340,10 +1622,15 @@ function addMuscleFromForm() {
 function resetUiAfterDataChange() {
   ui.sheet = null;
   ui.sheetFresh = false;
-  ui.addDraft = { muscleGroupId: '', name: '' };
+  ui.addDraft = { muscleGroupId: '', name: '', unilateral: false };
   ui.muscleDraft = { id: null, name: '', color: MUSCLE_COLORS[0] };
+  ui.presetDraft = { id: null, name: '', muscleGroupId: '', unilateral: false };
   ui.newMuscleName = '';
   ui.newMuscleColor = nextMuscleColor(state);
+  ui.newPresetName = '';
+  ui.newPresetMuscleId = '';
+  ui.newPresetUnilateral = false;
+  // after an import or reset the previous selection may no longer exist
   ui.weekStart = startOfWeek(ui.dateKey);
   stopTimer();
 }
@@ -1486,16 +1773,24 @@ function handleClick(event) {
     case 'confirm-add-exercise':
       confirmAddExercise();
       break;
-    case 'fill-exercise-name': {
-      const name = element.dataset.name || '';
-      ui.addDraft.name = name;
-      const input = document.getElementById('add-exercise-name');
-      if (input) {
-        input.value = name;
-        input.focus();
-      }
+    case 'add-quick-exercise':
+      addQuickExercise(
+        element.dataset.name || '',
+        element.dataset.unilateral === '1'
+      );
       break;
-    }
+    case 'toggle-collapsed':
+      toggleExerciseCollapsed(element.dataset.exerciseId);
+      break;
+    case 'edit-preset':
+      openPresetEditor(element.dataset.preset);
+      break;
+    case 'save-preset':
+      savePresetDraft();
+      break;
+    case 'delete-preset':
+      deletePresetAction(element.dataset.preset);
+      break;
     case 'add-set':
       mutate(() => addSet(state, ui.dateKey, element.dataset.exerciseId));
       break;
@@ -1634,6 +1929,14 @@ function handleInput(event) {
     ui.muscleDraft.name = target.value;
     return;
   }
+  if (field === 'new-preset-name') {
+    ui.newPresetName = target.value;
+    return;
+  }
+  if (field === 'preset-draft-name') {
+    ui.presetDraft.name = target.value;
+    return;
+  }
   if (field === 'default-rest') {
     if (target.value === '') return;
     const value = Number.parseFloat(target.value);
@@ -1679,9 +1982,42 @@ function handleChange(event) {
     return;
   }
 
+  if (field === 'exercise-side') {
+    const exerciseId = target.dataset.exerciseId;
+    if (!exerciseId) return;
+    mutate(() =>
+      updateExercise(state, ui.dateKey, exerciseId, {
+        unilateral: target.value === '1',
+      })
+    );
+    return;
+  }
+
   if (field === 'add-group') {
     ui.addDraft.muscleGroupId = target.value;
     renderApp();
+    return;
+  }
+
+  if (field === 'add-side') {
+    ui.addDraft.unilateral = target.value === '1';
+    return;
+  }
+
+  if (field === 'new-preset-muscle') {
+    ui.newPresetMuscleId = target.value;
+    return;
+  }
+  if (field === 'new-preset-side') {
+    ui.newPresetUnilateral = target.value === '1';
+    return;
+  }
+  if (field === 'preset-draft-muscle') {
+    ui.presetDraft.muscleGroupId = target.value;
+    return;
+  }
+  if (field === 'preset-draft-side') {
+    ui.presetDraft.unilateral = target.value === '1';
     return;
   }
 
@@ -1695,6 +2031,11 @@ function handleSubmit(event) {
   if (form.matches('[data-form="add-muscle"]')) {
     event.preventDefault();
     addMuscleFromForm();
+    return;
+  }
+  if (form.matches('[data-form="add-preset"]')) {
+    event.preventDefault();
+    addPresetFromForm();
   }
 }
 
@@ -1705,11 +2046,14 @@ function handleKeydown(event) {
   }
   if (
     event.key === 'Enter' &&
-    (event.target.id === 'add-exercise-name' || event.target.id === 'edit-muscle-name')
+    (event.target.id === 'add-exercise-name' ||
+      event.target.id === 'edit-muscle-name' ||
+      event.target.id === 'edit-preset-name')
   ) {
     event.preventDefault();
     if (event.target.id === 'add-exercise-name') confirmAddExercise();
-    else saveMuscleDraft();
+    else if (event.target.id === 'edit-muscle-name') saveMuscleDraft();
+    else savePresetDraft();
   }
 }
 
